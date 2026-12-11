@@ -1,0 +1,67 @@
+name: Sync upstream
+
+on:
+  schedule:
+    # Mondays at 13:00 UTC (8–9 AM Eastern)
+    - cron: "0 13 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check upstream for new commits
+        id: check
+        run: |
+          git remote add upstream https://github.com/oded996/antigravity-home-assistant-addons.git
+          git fetch upstream main
+          ahead=$(git rev-list --count HEAD..upstream/main)
+          echo "ahead=$ahead" >> "$GITHUB_OUTPUT"
+          if [ "$ahead" -eq 0 ]; then
+            echo "Up to date with upstream."
+            exit 0
+          fi
+          git log --oneline HEAD..upstream/main > /tmp/commits.txt
+          cat /tmp/commits.txt
+
+      - name: Open or update sync PR
+        if: steps.check.outputs.ahead != '0'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git checkout -B upstream-sync HEAD
+          git merge --no-edit upstream/main
+          git push --force-with-lease origin upstream-sync
+
+          body=$(cat <<'EOF'
+          Upstream (`oded996/antigravity-home-assistant-addons`) has new commits.
+
+          ### Upstream commits
+          ```text
+          EOF
+          )
+          body="${body}"$'\n'"$(cat /tmp/commits.txt)"$'\n```'
+          body="${body}"$'\n\n### Review checklist before merging\n- [ ] Check Dockerfile, `config.yaml`, and `rootfs/` changes for unexpected permissions or scripts\n- [ ] Confirm rollback plan (App reinstall / partial backup restore) before updating in Home Assistant\n- [ ] After merge, update the App in **Settings → Apps → Antigravity for Home Assistant**'
+
+          existing=$(gh pr list --head upstream-sync --state open --json number -q '.[0].number')
+          if [ -n "$existing" ]; then
+            gh pr edit "$existing" --body "$body"
+          else
+            gh pr create \
+              --base main \
+              --head upstream-sync \
+              --title "Sync upstream (${{ steps.check.outputs.ahead }} new commit(s))" \
+              --body "$body"
+          fi

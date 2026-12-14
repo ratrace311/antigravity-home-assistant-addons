@@ -1,0 +1,10 @@
+#!/usr/bin/with-contenv bashio
+# shellcheck shell=bash
+source /usr/local/lib/antigravity/env.sh
+SCRIPT="/data/home/home-assistant/tools/pr_watcher_loop.py"
+if [[ ! -f "${SCRIPT}" ]]; then
+    bashio::log.info "[ha-pr-watcher] ${SCRIPT} not present yet; sleeping 300s."
+    sleep 300
+    exit 0
+fi
+exec /usr/bin/python3 "${SCRIPT}"
